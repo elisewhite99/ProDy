@@ -147,7 +147,7 @@ class ClustENM(Ensemble):
         :type pH: float
         '''
 
-        atoms = atoms.select('not hetatm')
+        #atoms = atoms.select('not hetatm')
 
         self._nuc = atoms.select('nucleotide')
 
@@ -226,21 +226,24 @@ class ClustENM(Ensemble):
         fixed = PDBFixer(pdbfile=stream)
         stream.close()
 
-        fixed.missingResidues = {}
-        fixed.findNonstandardResidues()
-        fixed.replaceNonstandardResidues()
-        fixed.removeHeterogens(False)
-        fixed.findMissingAtoms()
-        fixed.addMissingAtoms()
-        fixed.addMissingHydrogens(self._ph)
+        #fixed.missingResidues = {}
+        #fixed.findNonstandardResidues()
+        #fixed.replaceNonstandardResidues()
+        #fixed.removeHeterogens(False)
+        #fixed.findMissingAtoms()
+        #fixed.addMissingAtoms()
+        #fixed.addMissingHydrogens(self._ph)
 
-        stream = createStringIO()
-        PDBFile.writeFile(fixed.topology, fixed.positions,
-                          stream, keepIds=True)
-        stream.seek(0)
-        self._atoms = parsePDBStream(stream)
-        self._atoms.setTitle(title)
-        stream.close()
+        #stream = createStringIO()
+        #PDBFile.writeFile(fixed.topology, fixed.positions,
+        #                  stream, keepIds=True)
+        #stream.seek(0)
+        #self._atoms = parsePDBStream(stream)
+        #self._atoms.setTitle(title)
+        #stream.close()
+
+        self._atoms = atoms # added in to try to fix pdbfixer issue
+        self._atoms.setTitle(title) # added in to try to fix pdbfixer issue
 
         self._topology = fixed.topology
         self._positions = fixed.positions
