@@ -248,44 +248,95 @@ class ClustENM(Ensemble):
         self._topology = fixed.topology
         self._positions = fixed.positions
 
-    def _prep_sim(self, coords, external_forces=[]):
 
+    def setPrmtop(self, path):
+        """Set the path to the Amber prmtop file."""
+        self._prmtop_path = path
+    def setInpcrd(self, path):
+        """Set the path to the Amber inpcrd file."""
+        self._inpcrd_path = path
+    def _prep_sim(self, coords, external_forces=[]):
         try:
             from openmm import Platform, LangevinIntegrator, Vec3
             from openmm.app import Modeller, ForceField, \
-                CutoffNonPeriodic, PME, Simulation, HBonds
+                CutoffNonPeriodic, PME, Simulation, HBonds, \
+                AmberPrmtopFile, AmberInpcrdFile, Simulation, HBonds, OBC2, NoCutoff # ADDED TO FIX LIGAND ISSUE - by prmtop/inpcrd
             from openmm.unit import angstrom, nanometers, picosecond, \
                 kelvin, Quantity, molar
         except ImportError:
             raise ImportError('Please install PDBFixer and OpenMM 7.6 in order to use ClustENM.')
+        
 
-        positions = Quantity([Vec3(*xyz) for xyz in coords], angstrom)
-        modeller = Modeller(self._topology, positions)
-
-        if self._sol == 'imp':
-            forcefield = ForceField(*self._force_field)
-
-            system = forcefield.createSystem(modeller.topology,
-                                             nonbondedMethod=CutoffNonPeriodic,
-                                             nonbondedCutoff=1.0*nanometers,
-                                             constraints=HBonds)
-
-        if self._sol == 'exp':
-            forcefield = ForceField(*self._force_field)
-
-            if self._boxSize:
-                modeller.addSolvent(forcefield,
-                                    ionicStrength=self._ionicStrength*molar,
-                                    boxSize=self._boxSize*nanometers)
+        # ADDED TO FIX LIGAND ISSUE by prmtop/inpcrd
+        prmtop_path = getattr(self, '_prmtop_path', None)
+        # --- BRANCH 1: AMBER WORKFLOW ---
+        if prmtop_path is not None:
+            prmtop = AmberPrmtopFile(prmtop_path)
+            topology = prmtop.topology
+            
+            if self._sol == 'imp':
+                system = prmtop.createSystem(nonbondedMethod=NoCutoff, 
+                                             constraints=HBonds, 
+                                             implicitSolvent=OBC2)
             else:
-                modeller.addSolvent(forcefield,
-                                    padding=self._padding*nanometers,
-                                    ionicStrength=self._ionicStrength*molar)
+                system = prmtop.createSystem(nonbondedMethod=NoCutoff, constraints=HBonds)
+            
+            final_positions = Quantity([Vec3(*xyz) for xyz in coords], angstrom)
+        # ADDED TO FIX LIGAND ISSUE by prmtop/inpcrd
+        
+        else:
+            
+            ## ADDED IN TO FIX LIGAND BOND ISSUE ##
+            #ag = self._atoms.getAtomGroup()
+            #prody_bonds = ag.getBonds()
+            #
+            #if prody_bonds is not None:
+            #    om_atoms = list(self._topology.atoms())
+            #    existing_bonds = set()
+            #    for b in self._topology.bonds():
+            #        existing_bonds.add(tuple(sorted((b.atom1.index, b.atom2.index))))
+            #    for b in prody_bonds:
+            #        indices = b.getIndices()
+            #        idx_pair = tuple(sorted((indices[0], indices[1])))
+            #        if idx_pair not in existing_bonds:
+            #            self._topology.addBond(om_atoms[indices[0]], om_atoms[indices[1]])
+            ## ADDED IN TO FIX LIGAND BOND ISSUE ##
+            
+            positions = Quantity([Vec3(*xyz) for xyz in coords], angstrom)
+            modeller = Modeller(self._topology, positions)
 
-            system = forcefield.createSystem(modeller.topology,
-                                             nonbondedMethod=PME,
-                                             nonbondedCutoff=1.0*nanometers,
-                                             constraints=HBonds)
+            if self._sol == 'imp':
+                # ADDED TO FIX LIGAND FORECFIELD ISSUE
+                if isinstance(self._force_field, ForceField):
+                    forcefield = self._force_field
+                else:
+                # ADDED TO FIX LIGAND FORECFIELD ISSUE
+                    forcefield = ForceField(*self._force_field)
+
+                system = forcefield.createSystem(modeller.topology,
+                                                nonbondedMethod=CutoffNonPeriodic,
+                                                nonbondedCutoff=1.0*nanometers,
+                                                constraints=HBonds)
+
+            if self._sol == 'exp':
+                forcefield = ForceField(*self._force_field)
+
+                if self._boxSize:
+                    modeller.addSolvent(forcefield,
+                                        ionicStrength=self._ionicStrength*molar,
+                                        boxSize=self._boxSize*nanometers)
+                else:
+                    modeller.addSolvent(forcefield,
+                                        padding=self._padding*nanometers,
+                                        ionicStrength=self._ionicStrength*molar)
+
+                system = forcefield.createSystem(modeller.topology,
+                                                nonbondedMethod=PME,
+                                                nonbondedCutoff=1.0*nanometers,
+                                                constraints=HBonds)
+
+            topology = modeller.topology
+            final_positions = modeller.positions
 
         for force in external_forces:
             system.addForce(force)
@@ -309,12 +360,13 @@ class ClustENM(Ensemble):
                 cpus = self._threads
             properties = {'Threads': str(cpus)}
 
-        simulation = Simulation(modeller.topology, system, integrator,
+        simulation = Simulation(topology, system, integrator,
                                 platform, properties)
 
-        simulation.context.setPositions(modeller.positions)
+        simulation.context.setPositions(final_positions)
 
         return simulation
+
 
     def _min_sim(self, coords):
 
