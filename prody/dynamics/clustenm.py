@@ -150,6 +150,7 @@ class ClustENM(Ensemble):
         #atoms = atoms.select('not hetatm')
 
         self._nuc = atoms.select('nucleotide')
+        self._lig = atoms.select('resname UNK') # ADDED TO INCLUDE LIGAND IN NMA - NEED TO GENERALISE THIS TO NOT JUST 'UNK'
 
         if self._nuc is not None:
 
@@ -175,8 +176,13 @@ class ClustENM(Ensemble):
                           label='_clustenm_fix')
 
             if self._nuc is None:
-                self._idx_cg = self._atoms.ca.getIndices()
-                self._n_cg = self._atoms.ca.numAtoms()
+                if self._lig is not None:
+                    nodes = self._atoms.select('calpha or resname UNK')
+                    self._idx_cg = nodes.getIndices()
+                    self._n_cg = nodes.numAtoms()
+                else:
+                    self._idx_cg = self._atoms.ca.getIndices()
+                    self._n_cg = self._atoms.ca.numAtoms()
             else:
                 self._idx_cg = self._atoms.select("name CA C2 C4' P").getIndices()
                 self._n_cg = self._atoms.select("name CA C2 C4' P").numAtoms()
@@ -212,7 +218,17 @@ class ClustENM(Ensemble):
         self._title = title
 
     def _fix(self, atoms):
-
+        title = atoms.getTitle()
+        ## ADDED WHEN INLCUDING PRMTOP
+        prmtop_path = getattr(self, '_prmtop_path', None)
+        if prmtop_path is not None:
+            from openmm.app import AmberPrmtopFile
+            prmtop = AmberPrmtopFile(prmtop_path)
+            self._atoms = atoms
+            self._atoms.setTitle(title) 
+            self._topology = prmtop.topology
+            return
+        ## ADDED WHEN INLCUDING PRMTOP
         try:
             from pdbfixer import PDBFixer
             from openmm.app import PDBFile
@@ -220,7 +236,7 @@ class ClustENM(Ensemble):
             raise ImportError('Please install PDBFixer and OpenMM 7.6 in order to use ClustENM.')
 
         stream = createStringIO()
-        title = atoms.getTitle()
+        
         writePDBStream(stream, atoms)
         stream.seek(0)
         fixed = PDBFixer(pdbfile=stream)
@@ -613,6 +629,13 @@ class ClustENM(Ensemble):
     def _sample(self, conf):
 
         tmp = self._atoms.copy()
+
+        if tmp.numAtoms() != conf.shape[0]:
+            from prody import AtomGroup
+            if isinstance(self._atoms, AtomGroup):
+                 self._atoms.setCoords(conf)
+                 tmp = self._atoms.copy()
+
         tmp.setCoords(conf)
         cg = tmp[self._idx_cg]
         anm_cg = self._buildANM(cg)
