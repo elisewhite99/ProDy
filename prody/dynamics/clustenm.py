@@ -150,7 +150,7 @@ class ClustENM(Ensemble):
         #atoms = atoms.select('not hetatm')
 
         self._nuc = atoms.select('nucleotide')
-        self._lig = atoms.select('resname UNK') # ADDED TO INCLUDE LIGAND IN NMA - NEED TO GENERALISE THIS TO NOT JUST 'UNK'
+        self._lig = atoms.select('resname UNK') 
 
         if self._nuc is not None:
 
@@ -271,6 +271,7 @@ class ClustENM(Ensemble):
     def setInpcrd(self, path):
         """Set the path to the Amber inpcrd file."""
         self._inpcrd_path = path
+
     def _prep_sim(self, coords, external_forces=[]):
         try:
             from openmm import Platform, LangevinIntegrator, Vec3
@@ -282,8 +283,6 @@ class ClustENM(Ensemble):
         except ImportError:
             raise ImportError('Please install PDBFixer and OpenMM 7.6 in order to use ClustENM.')
         
-
-        # ADDED TO FIX LIGAND ISSUE by prmtop/inpcrd
         prmtop_path = getattr(self, '_prmtop_path', None)
         # --- BRANCH 1: AMBER WORKFLOW ---
         if prmtop_path is not None:
@@ -298,11 +297,10 @@ class ClustENM(Ensemble):
                 system = prmtop.createSystem(nonbondedMethod=NoCutoff, constraints=HBonds)
             
             final_positions = Quantity([Vec3(*xyz) for xyz in coords], angstrom)
-        # ADDED TO FIX LIGAND ISSUE by prmtop/inpcrd
         
         else:
             
-            ## ADDED IN TO FIX LIGAND BOND ISSUE ##
+            ## ADDED IN TO FIX LIGAND BOND ISSUE - NOT REQUIRED WITH PRMTOP AND INPCRD ##
             #ag = self._atoms.getAtomGroup()
             #prody_bonds = ag.getBonds()
             #
@@ -316,17 +314,15 @@ class ClustENM(Ensemble):
             #        idx_pair = tuple(sorted((indices[0], indices[1])))
             #        if idx_pair not in existing_bonds:
             #            self._topology.addBond(om_atoms[indices[0]], om_atoms[indices[1]])
-            ## ADDED IN TO FIX LIGAND BOND ISSUE ##
             
+
             positions = Quantity([Vec3(*xyz) for xyz in coords], angstrom)
             modeller = Modeller(self._topology, positions)
 
             if self._sol == 'imp':
-                # ADDED TO FIX LIGAND FORECFIELD ISSUE
                 if isinstance(self._force_field, ForceField):
                     forcefield = self._force_field
                 else:
-                # ADDED TO FIX LIGAND FORECFIELD ISSUE
                     forcefield = ForceField(*self._force_field)
 
                 system = forcefield.createSystem(modeller.topology,
